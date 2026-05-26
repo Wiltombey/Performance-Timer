@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Multi-User Performance Timer</title>
+
+<style>
+* { box-sizing: border-box; }
+
+body {
+    margin: 0;
+    font-family: system-ui, sans-serif;
+    background: #020617;
+    color: #e5e7eb;
+    padding: 20px;
+}
+
+.container {
+    max-width: 1000px;
+    margin: auto;
+    background: #020617;
+    border-radius: 16px;
+    padding: 24px;
+    border: 1px solid #1e293b;
+}
+
+h1 {
+    text-align: center;
+    margin-bottom: 6px;
+}
+
+.subtitle {
+    text-align: center;
+    font-size: 14px;
+    color: #94a3b8;
+    margin-bottom: 24px;
+}
+
+/* ---------- USERS ---------- */
+.user-bar {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 20px;
+    flex-wrap: wrap;
+}
+
+select, input {
+    background: #020617;
+    border: 1px solid #1e293b;
+    color: #e5e7eb;
+    padding: 8px;
+    border-radius: 8px;
+}
+
+button {
+    background: #38bdf8;
+    border: none;
+    padding: 8px 14px;
+    border-radius: 8px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+button.secondary {
+    background: #020617;
+    border: 1px solid #1e293b;
+    color: #f87171;
+}
+
+/* ---------- TIMER ---------- */
+.timer {
+    text-align: center;
+    margin: 30px 0;
+}
+
+.timer-display {
+    font-size: 56px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    color: #38bdf8;
+}
+
+.timer-display.result {
+    color: #e5e7eb;
+}
+
+/* ---------- STATS ---------- */
+.stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 16px;
+}
+
+.card {
+    border: 1px solid #1e293b;
+    border-radius: 14px;
+    padding: 14px;
+}
+
+.card h3 {
+    margin: 0 0 8px;
+    font-size: 14px;
+    color: #94a3b8;
+}
+
+/* ---------- HISTORY ---------- */
+.history {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    max-height: 260px;
+    overflow-y: auto;
+}
+
+.history li {
+    border-bottom: 1px solid #1e293b;
+    padding: 8px 0;
+    font-size: 13px;
+}
+
+.actions {
+    display: flex;
+    gap: 6px;
+    margin-top: 4px;
+}
+
+.actions button {
+    font-size: 12px;
+    padding: 4px 8px;
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+<h1>Performance Timer</h1>
+<p class="subtitle">Multi-user solve tracking</p>
+
+<div class="user-bar">
+    <select id="userSelect"></select>
+    <input id="newUserInput" placeholder="New user name" />
+    <button onclick="addUser()">Add User</button>
+</div>
+
+<div class="timer">
+    <div id="timerDisplay" class="timer-display">SOLVE</div>
+    <button id="startStopBtn">Start</button>
+</div>
+
+<div class="stats">
+    <div class="card">
+        <h3>Personal Best</h3>
+        <p id="pb">—</p>
+    </div>
+
+    <div class="card">
+        <h3>History</h3>
+        <ul id="historyList" class="history"></ul>
+    </div>
+</div>
+</div>
+
+<script>
+let users = JSON.parse(localStorage.getItem("users")) || {};
+let currentUser = null;
+
+let running = false;
+let startTime = 0;
+let interval = null;
+
+const userSelect = document.getElementById("userSelect");
+const timerDisplay = document.getElementById("timerDisplay");
+const startStopBtn = document.getElementById("startStopBtn");
+const historyList = document.getElementById("historyList");
+const pbEl = document.getElementById("pb");
+
+/* ---------- USERS ---------- */
+function addUser() {
+    const name = document.getElementById("newUserInput").value.trim();
+    if (!name || users[name]) return;
+
+    users[name] = { times: [] };
+    saveUsers();
+    loadUsers();
+    userSelect.value = name;
+    switchUser();
+}
+
+function loadUsers() {
+    userSelect.innerHTML = "";
+    Object.keys(users).forEach(name => {
+        const opt = document.createElement("option");
+        opt.value = name;
+        opt.textContent = name;
+        userSelect.appendChild(opt);
+    });
+    if (!currentUser && userSelect.value) {
+        currentUser = userSelect.value;
+    }
+}
+
+function switchUser() {
+    currentUser = userSelect.value;
+    render();
+}
+
+userSelect.onchange = switchUser;
+
+/* ---------- TIMER ---------- */
+function startTimer() {
+    startTime = Date.now();
+    running = true;
+    timerDisplay.textContent = "SOLVE";
+    timerDisplay.classList.remove("result");
+    startStopBtn.textContent = "Stop";
+}
+
+function stopTimer() {
+    running = false;
+    const time = (Date.now() - startTime) / 1000;
+    timerDisplay.textContent = time.toFixed(3);
+    timerDisplay.classList.add("result");
+    startStopBtn.textContent = "Start";
+
+    users[currentUser].times.push({
+        id: Date.now(),
+        time,
+        label: "",
+        starred: false
+    });
+
+    saveUsers();
+    render();
+}
+
+startStopBtn.onclick = () => {
+    if (!currentUser) return alert("Add or select a user first");
+    running ? stopTimer() : startTimer();
+};
+
+/* ---------- RENDER ---------- */
+function render() {
+    renderPB();
+    renderHistory();
+}
+
+function renderPB() {
+    const times = users[currentUser]?.times || [];
+    if (!times.length) {
+        pbEl.textContent = "—";
+        return;
+    }
+    pbEl.textContent =
+        Math.min(...times.map(t => t.time)).toFixed(3) + " s";
+}
+
+function renderHistory() {
+    historyList.innerHTML = "";
+    users[currentUser].times.slice().reverse().forEach(entry => {
+        const li = document.createElement("li");
+
+        li.innerHTML = `
+            ${entry.starred ? "⭐ " : ""}
+            <strong>${entry.time.toFixed(3)} s</strong>
+            ${entry.label ? ` – ${entry.label}` : ""}
+            <div class="actions">
+                <button onclick="rename(${entry.id})">Rename</button>
+                <button onclick="toggleStar(${entry.id})">★</button>
+                <button class="secondary" onclick="remove(${entry.id})">Delete</button>
+            </div>
+        `;
+        historyList.appendChild(li);
+    });
+}
+
+/* ---------- ACTIONS ---------- */
+function rename(id) {
+    const label = prompt("Enter a name for this solve:");
+    if (label === null) return;
+    const entry = users[currentUser].times.find(t => t.id === id);
+    entry.label = label;
+    saveUsers();
+    render();
+}
+
+function toggleStar(id) {
+    const entry = users[currentUser].times.find(t => t.id === id);
+    entry.starred = !entry.starred;
+    saveUsers();
+    render();
+}
+
+function remove(id) {
+    if (!confirm("Delete this solve?")) return;
+    users[currentUser].times =
+        users[currentUser].times.filter(t => t.id !== id);
+    saveUsers();
+    render();
+}
+
+/* ---------- STORAGE ---------- */
+function saveUsers() {
+    localStorage.setItem("users", JSON.stringify(users));
+}
+
+/* ---------- INIT ---------- */
+loadUsers();
+switchUser();
+</script>
+
+</body>
+</html>
